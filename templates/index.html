@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>JTC Building Explorer</title>
+    <title>SLA Land Query</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
@@ -17,13 +17,13 @@
         <!-- Header Bar -->
         <div id="header-bar">
             <div class="header-brand">
-                <i class="bi bi-buildings"></i>
-                <span>JTC Building Explorer</span>
+                <i class="bi bi-geo-alt-fill"></i>
+                <span>SLA Land Query</span>
             </div>
             <div class="header-stats">
                 <span class="stat-badge">
-                    <i class="bi bi-geo-alt-fill"></i>
-                    <span id="building-count">0</span> buildings
+                    <i class="bi bi-pin-map-fill"></i>
+                    <span id="result-count">0</span> results
                 </span>
             </div>
         </div>
@@ -34,34 +34,24 @@
                 <i class="bi bi-layers-fill"></i> Controls
             </div>
             <div class="card-body">
-                <div class="form-check form-switch mb-2">
-                    <input class="form-check-input" type="checkbox" id="layer-jtc-buildings" role="switch">
-                    <label class="form-check-label" for="layer-jtc-buildings">
-                        <i class="bi bi-building"></i> Show JTC Buildings
-                    </label>
-                </div>
                 <div class="form-check form-switch mb-3">
                     <input class="form-check-input" type="checkbox" id="layer-sla-districts" role="switch">
                     <label class="form-check-label" for="layer-sla-districts">
                         <i class="bi bi-bounding-box"></i> Show Survey Districts
                     </label>
                 </div>
-                <div class="filter-section">
-                    <label class="form-label" for="building-type-filter">
-                        <i class="bi bi-funnel"></i> Filter by Type
+                <div class="form-check form-switch mb-3">
+                    <input class="form-check-input" type="checkbox" id="layer-agent-results" role="switch" checked>
+                    <label class="form-check-label" for="layer-agent-results">
+                        <i class="bi bi-geo-alt"></i> Show Agent Results
                     </label>
-                    <select id="building-type-filter" class="form-select form-select-sm" title="Filter buildings by type">
-                        <option value="">All Building Types</option>
-                    </select>
                 </div>
                 <div class="legend-section mt-3">
                     <label class="form-label small text-muted">Legend</label>
                     <div class="legend-items">
-                        <div class="legend-item"><span class="legend-color legend-factory"></span>Factory Land Standard</div>
-                        <div class="legend-item"><span class="legend-color legend-terrace"></span>Terrace Factory</div>
-                        <div class="legend-item"><span class="legend-color legend-flatted"></span>Flatted Factory</div>
-                        <div class="legend-item"><span class="legend-color legend-stackup"></span>Stack-up Factory</div>
-                        <div class="legend-item"><span class="legend-color legend-business"></span>Business Park</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #e74c3c; border: 2px solid #fff;"></span>Location/Amenity</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #0066cc; border: 2px solid #0066cc;"></span>Route</div>
+                        <div class="legend-item"><span class="legend-color" style="background: rgba(255, 120, 0, 0.4); border: 2px solid #ff7800;"></span>Land Lot</div>
                         <div class="legend-item"><span class="legend-color" style="background: rgba(128, 0, 128, 0.3); border: 2px solid #800080;"></span>Survey District</div>
                     </div>
                 </div>
@@ -72,11 +62,16 @@
         <div id="chat-container">
             <div class="chat-header d-flex justify-content-between align-items-center">
                 <div>
-                    <span class="assistant-avatar">🏭</span> JTC Assistant
+                    <span class="assistant-avatar">🗺️</span> SLA Assistant
                 </div>
-                <button class="btn btn-sm btn-link text-white p-0" onclick="toggleChat()" title="Toggle chat">
-                    <i class="bi bi-dash-lg"></i>
-                </button>
+                <div>
+                    <button class="btn btn-sm btn-link text-white p-0 me-2" onclick="resetConversation()" title="Reset conversation">
+                        <i class="bi bi-arrow-clockwise"></i>
+                    </button>
+                    <button class="btn btn-sm btn-link text-white p-0" onclick="toggleChat()" title="Toggle chat">
+                        <i class="bi bi-dash-lg"></i>
+                    </button>
+                </div>
             </div>
             <div class="chat-body" id="chat-messages">
                 <div class="chat-bubble assistant">
@@ -87,7 +82,7 @@
             </div>
             <div class="chat-footer">
                 <div class="input-group">
-                    <input type="text" id="chat-input" class="form-control" placeholder="Ask about buildings...">
+                    <input type="text" id="chat-input" class="form-control" placeholder="Ask about land, amenities, routes...">
                     <button class="btn btn-primary" onclick="sendMessage()" title="Send message" aria-label="Send message">
                         <i class="bi bi-send-fill"></i>
                     </button>
@@ -99,7 +94,7 @@
         <div id="loading-overlay">
             <div class="loading-content">
                 <div class="spinner-border text-primary" role="status"></div>
-                <div class="loading-text">Loading buildings...</div>
+                <div class="loading-text">Processing...</div>
             </div>
         </div>
     </div>
@@ -113,34 +108,27 @@
         // Zoom control on bottom right
         L.control.zoom({ position: 'bottomright' }).addTo(map);
 
-        // OneMap Grey basemap (cleaner look)
+        // OneMap Grey basemap
         L.tileLayer('https://www.onemap.gov.sg/maps/tiles/Grey/{z}/{x}/{y}.png', {
             attribution: '© <a href="https://www.onemap.gov.sg">OneMap</a>',
             maxZoom: 19
         }).addTo(map);
 
         // Layer groups
-        const jtcBuildingsLayer = L.layerGroup().addTo(map);
-        const demoParcelsLayer = L.layerGroup().addTo(map);
         const slaDistrictsLayer = L.layerGroup().addTo(map);
-        
-        // Track highlighted postal codes
-        let highlightedPostalCodes = [];
+        const foundryResultsLayer = L.layerGroup().addTo(map);
 
-        // ---------------------- Layer Loading ----------------------
+        // ---------------------- Utility Functions ----------------------
         
         function showLoading(show) {
             document.getElementById('loading-overlay').style.display = show ? 'flex' : 'none';
         }
-
-        function getBuildingColor(desc) {
-            if (desc.includes('Terrace Factory')) return '#fd7e14';
-            if (desc.includes('Flatted Factory')) return '#6f42c1';
-            if (desc.includes('Stack-up')) return '#20c997';
-            if (desc.includes('Business Park')) return '#0d6efd';
-            return '#28a745'; // Default green
-        }
         
+        function updateResultCount() {
+            const count = foundryResultsLayer.getLayers().length;
+            document.getElementById('result-count').textContent = count;
+        }
+
         // ---------------------- SLA Survey Districts ----------------------
         
         async function loadSlaDistricts() {
@@ -164,22 +152,17 @@
                         onEachFeature: function(feature, layer) {
                             const desc = feature.properties.Description || '';
                             
-                            // Parse district info
                             const districtMatch = desc.match(/SURVEY_DISTRICT<\/th>\s*<td>([^<]+)/);
-                            const crcMatch = desc.match(/INC_CRC<\/th>\s*<td>([^<]+)/);
                             const dateMatch = desc.match(/FMEL_UPD_D<\/th>\s*<td>([^<]+)/);
                             
                             const districtCode = districtMatch ? districtMatch[1].trim() : 'Unknown';
-                            const crc = crcMatch ? crcMatch[1].trim() : 'N/A';
                             const updateDate = dateMatch ? dateMatch[1].trim() : 'N/A';
                             
-                            // Format date (YYYYMMDDHHMMSS -> readable)
                             let formattedDate = updateDate;
                             if (updateDate && updateDate.length >= 8) {
                                 formattedDate = `${updateDate.slice(0,4)}-${updateDate.slice(4,6)}-${updateDate.slice(6,8)}`;
                             }
                             
-                            // Determine district type from code
                             let districtType = 'Unknown';
                             if (districtCode.startsWith('MK')) {
                                 districtType = 'Mukim (Rural)';
@@ -201,7 +184,6 @@
                             
                             layer.bindPopup(popup);
                             
-                            // Hover effect
                             layer.on('mouseover', function() {
                                 this.setStyle({ weight: 3, fillOpacity: 0.25 });
                             });
@@ -218,7 +200,7 @@
             }
         }
         
-        // Look up district for a coordinate
+        // District lookup for map click
         async function lookupDistrict(lon, lat) {
             try {
                 const resp = await fetch(`/api/sla-districts/lookup?lon=${lon}&lat=${lat}`);
@@ -229,218 +211,96 @@
             }
         }
 
-        // ---------------------- Demo Land Parcels ----------------------
+        // ---------------------- Foundry Agent Results ----------------------
         
-        async function loadDemoParcels(postalCodesToHighlight = null) {
-            // If no postal codes provided, don't show any parcels
-            if (!postalCodesToHighlight || postalCodesToHighlight.length === 0) {
-                demoParcelsLayer.clearLayers();
-                return;
+        function handleFoundryResult(action) {
+            if (!document.getElementById('layer-agent-results').checked) {
+                document.getElementById('layer-agent-results').checked = true;
             }
             
-            try {
-                const resp = await fetch('/api/demo-land-parcels');
-                const data = await resp.json();
-                
-                demoParcelsLayer.clearLayers();
-                highlightedPostalCodes = postalCodesToHighlight;
-                
-                if (data.features) {
-                    // Only show parcels that match the requested postal codes
-                    const matchingFeatures = data.features.filter(feature => 
-                        postalCodesToHighlight.includes(feature.properties.postal_code)
-                    );
-                    
-                    matchingFeatures.forEach(feature => {
-                        const props = feature.properties;
-                        const coords = feature.geometry.coordinates;
-                        
-                        // Highlighted marker style - all parcels use same color
-                        let markerColor = '#e74c3c';
-                        let markerSize = 18;
-                        let borderColor = '#ffff00';
-                        let borderWidth = 4;
-                        
-                        // Create custom div icon
+            foundryResultsLayer.clearLayers();
+            
+            // Add markers (locations, amenities, MRT stations, etc.)
+            if (action.markers && action.markers.length > 0) {
+                action.markers.forEach(m => {
+                    if (m.lat && m.lng) {
                         const icon = L.divIcon({
-                            className: 'custom-marker',
+                            className: 'foundry-marker',
                             html: `<div style="
-                                width: ${markerSize}px;
-                                height: ${markerSize}px;
-                                background: ${markerColor};
-                                border: ${borderWidth}px solid ${borderColor};
-                                border-radius: 50%;
-                                box-shadow: 0 2px 6px rgba(0,0,0,0.3);
-                                animation: pulse 1s infinite;
+                                width: 14px; height: 14px;
+                                background: #e74c3c; border: 3px solid #fff;
+                                border-radius: 50%; box-shadow: 0 2px 6px rgba(0,0,0,0.4);
                             "></div>`,
-                            iconSize: [markerSize + borderWidth*2, markerSize + borderWidth*2],
-                            iconAnchor: [(markerSize + borderWidth*2)/2, (markerSize + borderWidth*2)/2]
+                            iconSize: [20, 20],
+                            iconAnchor: [10, 10]
                         });
                         
-                        const marker = L.marker([coords[1], coords[0]], { icon });
+                        let popupContent = `<div class="building-popup">
+                            <div class="popup-header" style="background: #e74c3c;">
+                                <i class="bi bi-geo-alt-fill"></i> ${m.label || 'Location'}
+                            </div>
+                            <div class="popup-body">
+                                <div class="popup-row"><span class="popup-label">Type:</span>${m.type || 'Point'}</div>
+                                <div class="popup-row"><span class="popup-label">Coords:</span>${m.lat.toFixed(4)}, ${m.lng.toFixed(4)}</div>`;
                         
-                        // Popup content
-                        // Random building types for highlighted parcels
-                        const buildingTypes = ['Business Park', 'Terrace Factory', 'Flatted Factory', 'Stack-up Factory', 'Factory Land Standard'];
-                        const randomType = buildingTypes[Math.floor(Math.random() * buildingTypes.length)];
-                        
-                        const popup = `
-                            <div class="building-popup">
-                                <div class="popup-header">
-                                    <i class="bi bi-geo-alt-fill"></i> ${props.name}
-                                </div>
-                                <div class="popup-body">
-                                    <div class="popup-row"><span class="popup-label">Postal:</span>${props.postal_code}</div>
-                                    <div class="popup-row"><span class="popup-label">Area:</span>${props.land_area}</div>
-                                    <div class="popup-row"><span class="popup-label">Zoning:</span>${props.zoning}</div>
-                                    <div class="popup-row"><span class="popup-label">Type:</span>
-                                        <span style="color: #0d6efd; font-weight: bold;">
-                                            ${props.building_type || randomType}
-                                        </span>
-                                    </div>
-                                    ${props.survey_district ? `<div class="popup-row"><span class="popup-label">District:</span><span style="color: #800080; font-weight: bold;">${props.survey_district}</span></div>` : ''}
-                                </div>
-                            </div>`;
-                        
-                        marker.bindPopup(popup);
-                        marker.addTo(demoParcelsLayer);
-                    });
-                    
-                    // Update count with number of matching features
-                    document.getElementById('building-count').textContent = matchingFeatures.length;
-                    
-                    // Fit bounds to markers
-                    if (matchingFeatures.length > 0) {
-                        const bounds = L.latLngBounds(
-                            matchingFeatures.map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]])
-                        );
-                        map.fitBounds(bounds, { padding: [80, 80], maxZoom: 13 });
-                    }
-                }
-            } catch (e) {
-                console.error('Failed to load demo parcels:', e);
-            }
-        }
-
-        // Load building types for filter dropdown
-        async function loadBuildingTypes() {
-            try {
-                const resp = await fetch('/api/jtc-building-types');
-                const data = await resp.json();
-                
-                const select = document.getElementById('building-type-filter');
-                if (data.building_types) {
-                    data.building_types.forEach(type => {
-                        const option = document.createElement('option');
-                        option.value = type.toLowerCase();
-                        option.textContent = type;
-                        select.appendChild(option);
-                    });
-                }
-            } catch (e) {
-                console.error('Failed to load building types:', e);
-            }
-        }
-
-        // Store all building features for postal code filtering
-        let allBuildingFeatures = [];
-
-        async function loadJtcBuildings(postalCodes = null) {
-            showLoading(true);
-            const buildingType = document.getElementById('building-type-filter').value;
-            try {
-                let url = '/api/jtc-buildings';
-                if (buildingType) {
-                    url += `?building_type=${encodeURIComponent(buildingType)}`;
-                }
-                
-                const resp = await fetch(url);
-                const data = await resp.json();
-                
-                jtcBuildingsLayer.clearLayers();
-                
-                if (data.features) {
-                    // Store all features for later filtering
-                    allBuildingFeatures = data.features;
-                    
-                    // Filter by postal codes if provided
-                    let featuresToShow = data.features;
-                    if (postalCodes && postalCodes.length > 0) {
-                        featuresToShow = data.features.filter(f => {
-                            const desc = f.properties?.Description || '';
-                            const postalMatch = desc.match(/POSTAL_CODE<\/th>\s*<td>([^<]+)/);
-                            const postal = postalMatch ? postalMatch[1].trim() : '';
-                            return postalCodes.includes(postal);
-                        });
-                    }
-                    
-                    L.geoJSON({ type: 'FeatureCollection', features: featuresToShow }, {
-                        style: function(feature) {
-                            const desc = feature.properties.Description || '';
-                            const isHighlighted = postalCodes && postalCodes.length > 0;
-                            return {
-                                color: isHighlighted ? '#ff0000' : getBuildingColor(desc),
-                                weight: isHighlighted ? 4 : 2,
-                                fillOpacity: isHighlighted ? 0.7 : 0.5,
-                                opacity: 0.8
-                            };
-                        },
-                        onEachFeature: (feature, layer) => {
-                            const props = feature.properties;
-                            const desc = props.Description || '';
-                            
-                            // Extract building info from HTML
-                            const info = {
-                                status: desc.match(/BUILDING_STATUS<\/th>\s*<td>([^<]+)/)?.[1] || 'N/A',
-                                type: desc.match(/JTC_BUILDING_TYPE<\/th>\s*<td>([^<]+)/)?.[1] || 'N/A',
-                                block: desc.match(/BLOCK_NO<\/th>\s*<td>([^<]+)/)?.[1] || 'N/A',
-                                postal: desc.match(/POSTAL_CODE<\/th>\s*<td>([^<]+)/)?.[1] || 'N/A'
-                            };
-                            
-                            const popup = `
-                                <div class="building-popup">
-                                    <div class="popup-header"><i class="bi bi-building"></i> Block ${info.block}</div>
-                                    <div class="popup-body">
-                                        <div class="popup-row"><span class="popup-label">Type:</span>${info.type}</div>
-                                        <div class="popup-row"><span class="popup-label">Status:</span>${info.status}</div>
-                                        <div class="popup-row"><span class="popup-label">Postal:</span>${info.postal}</div>
-                                    </div>
-                                </div>`;
-                            
-                            layer.bindPopup(popup);
-                            
-                            // Hover effect
-                            layer.on('mouseover', function() { this.setStyle({ weight: 4, fillOpacity: 0.7 }); });
-                            layer.on('mouseout', function() { this.setStyle({ weight: 2, fillOpacity: 0.5 }); });
+                        // Add details if available
+                        if (m.details) {
+                            Object.entries(m.details).forEach(([key, value]) => {
+                                if (!['lat', 'latitude', 'lng', 'longitude', 'lon', 'name', 'type'].includes(key.toLowerCase())) {
+                                    popupContent += `<div class="popup-row"><span class="popup-label">${key}:</span>${value}</div>`;
+                                }
+                            });
                         }
-                    }).addTo(jtcBuildingsLayer);
-                    
-                    document.getElementById('building-count').textContent = featuresToShow.length.toLocaleString();
-                    
-                    // Fit map to highlighted buildings if filtering by postal codes
-                    if (postalCodes && postalCodes.length > 0 && featuresToShow.length > 0) {
-                        const bounds = L.geoJSON({ type: 'FeatureCollection', features: featuresToShow }).getBounds();
-                        if (bounds.isValid()) {
-                            map.fitBounds(bounds, { padding: [50, 50] });
-                        }
+                        
+                        popupContent += `</div></div>`;
+                        
+                        L.marker([m.lat, m.lng], { icon })
+                            .bindPopup(popupContent)
+                            .addTo(foundryResultsLayer);
                     }
-                }
-            } catch (e) {
-                console.error('Failed to load JTC buildings:', e);
+                });
             }
-            showLoading(false);
+            
+            // Add routes (polylines)
+            if (action.routes && action.routes.length > 0) {
+                action.routes.forEach(r => {
+                    if (r.coordinates && r.coordinates.length > 0) {
+                        L.polyline(r.coordinates, {
+                            color: '#0066cc',
+                            weight: 5,
+                            opacity: 0.8
+                        }).bindPopup(r.label || 'Route').addTo(foundryResultsLayer);
+                    }
+                });
+            }
+            
+            // Add polygons (land lots)
+            if (action.polygons && action.polygons.length > 0) {
+                action.polygons.forEach(p => {
+                    if (p.coordinates && p.coordinates.length > 0) {
+                        L.polygon(p.coordinates, {
+                            color: '#ff7800',
+                            fillColor: '#ff7800',
+                            fillOpacity: 0.4,
+                            weight: 2
+                        }).bindPopup(p.label || 'Land Lot').addTo(foundryResultsLayer);
+                    }
+                });
+            }
+            
+            // Update count
+            updateResultCount();
+            
+            // Fit bounds to results
+            if (foundryResultsLayer.getLayers().length > 0) {
+                const bounds = foundryResultsLayer.getBounds();
+                if (bounds.isValid()) {
+                    map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
+                }
+            }
         }
 
         // ---------------------- Event Handlers ----------------------
-        
-        document.getElementById('layer-jtc-buildings').addEventListener('change', function() {
-            if (this.checked) {
-                loadJtcBuildings();
-            } else {
-                jtcBuildingsLayer.clearLayers();
-            }
-            updateBuildingCount();
-        });
         
         document.getElementById('layer-sla-districts').addEventListener('change', function() {
             if (this.checked) {
@@ -449,36 +309,30 @@
                 slaDistrictsLayer.clearLayers();
             }
         });
-
-        document.getElementById('building-type-filter').addEventListener('change', function() {
-            if (document.getElementById('layer-jtc-buildings').checked) {
-                loadJtcBuildings();
+        
+        document.getElementById('layer-agent-results').addEventListener('change', function() {
+            if (this.checked) {
+                map.addLayer(foundryResultsLayer);
+            } else {
+                map.removeLayer(foundryResultsLayer);
             }
         });
-        
-        function updateBuildingCount() {
-            let count = demoParcelsLayer.getLayers().length;
-            if (document.getElementById('layer-jtc-buildings').checked) {
-                count += jtcBuildingsLayer.getLayers().length;
-            }
-            document.getElementById('building-count').textContent = count;
-        }
 
         // ---------------------- Chat ----------------------
         
         function toggleChat() {
             const body = document.getElementById('chat-messages');
             const footer = document.querySelector('#chat-container .chat-footer');
-            const icon = document.querySelector('#chat-container .chat-header .bi');
+            const icon = document.querySelector('#chat-container .chat-header .bi-dash-lg, #chat-container .chat-header .bi-plus-lg');
             
             if (body.style.display === 'none') {
                 body.style.display = 'block';
                 footer.style.display = 'block';
-                icon.className = 'bi bi-dash-lg';
+                if (icon) icon.className = 'bi bi-dash-lg';
             } else {
                 body.style.display = 'none';
                 footer.style.display = 'none';
-                icon.className = 'bi bi-plus-lg';
+                if (icon) icon.className = 'bi bi-plus-lg';
             }
         }
 
@@ -507,228 +361,67 @@
             document.getElementById('chat-messages').scrollTop = document.getElementById('chat-messages').scrollHeight;
             
             try {
-                // Use chat-with-tools endpoint for enhanced functionality
-                const resp = await fetch('/api/chat-with-tools', {
+                const resp = await fetch('/api/foundry-chat', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ message: msg })
                 });
                 
-                // Remove typing indicator
                 typingBubble.remove();
                 
                 const data = await resp.json();
                 
                 if (data.error) {
-                    addChatMessage('Sorry, I encountered an error. Please try again.');
+                    addChatMessage(`<span class="text-danger">Error: ${data.error}</span>`);
                 } else {
-                    // Handle any map actions returned by the API
+                    // Handle map action if present
                     if (data.action) {
-                        handleChatAction(data.action);
+                        handleFoundryResult(data.action);
                     }
-                    addChatMessage(data.response.replace(/\n/g, '<br>'));
+                    
+                    // Format response text
+                    let responseText = data.response || 'No response received.';
+                    // Convert newlines to <br> and basic markdown
+                    responseText = responseText
+                        .replace(/\n/g, '<br>')
+                        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+                        .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+                    
+                    addChatMessage(responseText);
                 }
             } catch (e) {
                 typingBubble.remove();
                 console.error('Chat error:', e);
-                addChatMessage('Sorry, I could not process your request. Please try again.');
+                addChatMessage('<span class="text-danger">Sorry, I could not process your request. Please try again.</span>');
             }
         }
         
-        // Track highlighted districts
-        let highlightedDistricts = [];
-        
-        // Handle map actions from chat API
-        function handleChatAction(action) {
-            switch(action.type) {
-                case 'show_buildings':
-                    document.getElementById('layer-jtc-buildings').checked = true;
-                    if (action.filter) {
-                        document.getElementById('building-type-filter').value = action.filter;
-                    } else {
-                        document.getElementById('building-type-filter').value = '';
-                    }
-                    loadJtcBuildings();
-                    break;
-                case 'highlight_postal_codes':
-                    // Highlight demo parcels by postal codes
-                    loadDemoParcels(action.postal_codes);
-                    break;
-                case 'highlight_districts':
-                    // Highlight specific survey districts
-                    highlightDistricts(action.district_codes);
-                    break;
-                case 'document_generated':
-                    // Document was generated and uploaded - show notification
-                    showDocumentNotification(action.document_url, action.parcel_name);
-                    // Also highlight the parcel on the map
-                    if (action.postal_code) {
-                        loadDemoParcels([action.postal_code]);
-                    }
-                    break;
-                case 'document_generated_local':
-                    // Document was saved locally
-                    console.log('Document saved locally:', action.filepath);
-                    break;
-                case 'clear_map':
-                    document.getElementById('layer-jtc-buildings').checked = false;
-                    document.getElementById('layer-sla-districts').checked = false;
-                    document.getElementById('building-type-filter').value = '';
-                    jtcBuildingsLayer.clearLayers();
-                    demoParcelsLayer.clearLayers();
-                    slaDistrictsLayer.clearLayers();
-                    highlightedPostalCodes = [];
-                    highlightedDistricts = [];
-                    document.getElementById('building-count').textContent = '0';
-                    break;
-                case 'show_districts':
-                    document.getElementById('layer-sla-districts').checked = true;
-                    loadSlaDistricts();
-                    break;
-            }
-        }
-        
-        // Highlight specific districts on the map
-        async function highlightDistricts(districtCodes) {
-            highlightedDistricts = districtCodes;
-            
-            // Enable districts layer if not already
-            document.getElementById('layer-sla-districts').checked = true;
-            
+        async function resetConversation() {
             try {
-                // Fetch districts filtered by codes
-                const codesParam = districtCodes.join(',');
-                const resp = await fetch(`/api/sla-districts?districts=${codesParam}`);
-                const allData = await resp.json();
+                await fetch('/api/foundry-chat/reset', { method: 'POST' });
                 
-                slaDistrictsLayer.clearLayers();
+                // Clear chat messages except for welcome
+                const container = document.getElementById('chat-messages');
+                container.innerHTML = '';
                 
-                if (allData.features) {
-                    const bounds = [];
-                    
-                    L.geoJSON(allData, {
-                        style: function(feature) {
-                            const desc = feature.properties.Description || '';
-                            const districtMatch = desc.match(/SURVEY_DISTRICT<\/th>\s*<td>([^<]+)/);
-                            const districtCode = districtMatch ? districtMatch[1].trim() : '';
-                            const isHighlighted = districtCodes.includes(districtCode);
-                            
-                            return {
-                                color: isHighlighted ? '#ff4444' : '#800080',
-                                weight: isHighlighted ? 4 : 2,
-                                fillColor: isHighlighted ? '#ff4444' : '#800080',
-                                fillOpacity: isHighlighted ? 0.35 : 0.1,
-                                dashArray: isHighlighted ? null : '5, 5'
-                            };
-                        },
-                        onEachFeature: function(feature, layer) {
-                            const desc = feature.properties.Description || '';
-                            
-                            // Parse district info
-                            const districtMatch = desc.match(/SURVEY_DISTRICT<\/th>\s*<td>([^<]+)/);
-                            const crcMatch = desc.match(/INC_CRC<\/th>\s*<td>([^<]+)/);
-                            const dateMatch = desc.match(/FMEL_UPD_D<\/th>\s*<td>([^<]+)/);
-                            
-                            const districtCode = districtMatch ? districtMatch[1].trim() : 'Unknown';
-                            const isHighlighted = districtCodes.includes(districtCode);
-                            const updateDate = dateMatch ? dateMatch[1].trim() : 'N/A';
-                            
-                            // Format date
-                            let formattedDate = updateDate;
-                            if (updateDate && updateDate.length >= 8) {
-                                formattedDate = `${updateDate.slice(0,4)}-${updateDate.slice(4,6)}-${updateDate.slice(6,8)}`;
-                            }
-                            
-                            // Determine district type
-                            let districtType = 'Unknown';
-                            if (districtCode.startsWith('MK')) {
-                                districtType = 'Mukim (Rural)';
-                            } else if (districtCode.startsWith('TS')) {
-                                districtType = 'Town Subdivision';
-                            }
-                            
-                            const headerColor = isHighlighted ? '#ff4444' : '#800080';
-                            const popup = `
-                                <div class="building-popup">
-                                    <div class="popup-header" style="background: ${headerColor};">
-                                        <i class="bi bi-bounding-box"></i> Survey District ${districtCode}
-                                        ${isHighlighted ? '<span class="badge bg-warning text-dark ms-2">Highlighted</span>' : ''}
-                                    </div>
-                                    <div class="popup-body">
-                                        <div class="popup-row"><span class="popup-label">Type:</span>${districtType}</div>
-                                        <div class="popup-row"><span class="popup-label">Code:</span>${districtCode}</div>
-                                        <div class="popup-row"><span class="popup-label">Updated:</span>${formattedDate}</div>
-                                    </div>
-                                </div>`;
-                            
-                            layer.bindPopup(popup);
-                            
-                            // Collect bounds for highlighted districts
-                            if (isHighlighted) {
-                                bounds.push(layer.getBounds());
-                            }
-                            
-                            // Hover effect
-                            layer.on('mouseover', function() {
-                                this.setStyle({ weight: isHighlighted ? 5 : 3, fillOpacity: isHighlighted ? 0.45 : 0.25 });
-                            });
-                            layer.on('mouseout', function() {
-                                this.setStyle({ weight: isHighlighted ? 4 : 2, fillOpacity: isHighlighted ? 0.35 : 0.1 });
-                            });
-                        }
-                    }).addTo(slaDistrictsLayer);
-                    
-                    // Fit map to highlighted districts
-                    if (bounds.length > 0) {
-                        let combinedBounds = bounds[0];
-                        for (let i = 1; i < bounds.length; i++) {
-                            combinedBounds.extend(bounds[i]);
-                        }
-                        map.fitBounds(combinedBounds, { padding: [50, 50], maxZoom: 14 });
-                    }
-                    
-                    console.log(`Highlighted ${districtCodes.length} districts: ${districtCodes.join(', ')}`);
-                }
+                // Clear map results
+                foundryResultsLayer.clearLayers();
+                updateResultCount();
+                
+                // Show reset confirmation
+                addChatMessage('Conversation reset. How can I help you with land information in Singapore?');
             } catch (e) {
-                console.error('Failed to highlight districts:', e);
+                console.error('Reset failed:', e);
             }
-        }
-        
-        // Show a notification when document is generated
-        function showDocumentNotification(url, parcelName) {
-            // Create toast notification
-            const toast = document.createElement('div');
-            toast.className = 'document-toast';
-            toast.innerHTML = `
-                <div class="toast-content">
-                    <i class="fas fa-file-word"></i>
-                    <div class="toast-text">
-                        <strong>Document Generated!</strong>
-                        <p>${parcelName}</p>
-                    </div>
-                    <a href="${url}" target="_blank" class="toast-download">
-                        <i class="fas fa-download"></i> Download
-                    </a>
-                    <button class="toast-close" onclick="this.parentElement.parentElement.remove()">×</button>
-                </div>
-            `;
-            document.body.appendChild(toast);
-            
-            // Auto-remove after 30 seconds
-            setTimeout(() => {
-                if (toast.parentElement) toast.remove();
-            }, 30000);
         }
 
         document.getElementById('chat-input').addEventListener('keypress', function(e) {
             if (e.key === 'Enter') sendMessage();
         });
 
-        // ---------------------- Init ----------------------
+        // ---------------------- Map Click Handler ----------------------
         
-        // Map click handler to lookup district
         map.on('click', async function(e) {
-            // Only lookup if districts layer is enabled and click isn't on a marker/polygon
             if (!document.getElementById('layer-sla-districts').checked) return;
             
             const { lat, lng } = e.latlng;
@@ -760,35 +453,35 @@
                     .openOn(map);
             }
         });
+
+        // ---------------------- Init ----------------------
         
         async function init() {
-            // Load building types for filter
-            await loadBuildingTypes();
-            
-            // Don't load demo parcels by default - they will appear when user asks about chemicals
-            
             // Load welcome message
             try {
                 const resp = await fetch('/api/welcome');
                 const data = await resp.json();
                 document.querySelector('#chat-messages .chat-bubble').innerHTML = data.message.replace(/\n/g, '<br>');
             } catch (e) {
-                document.querySelector('#chat-messages .chat-bubble').textContent = 'Welcome! Ask me about JTC buildings and developments.';
+                document.querySelector('#chat-messages .chat-bubble').textContent = 
+                    'Welcome! Ask me about land lots, amenities, routes, or property information in Singapore.';
             }
         }
 
         init();
     </script>
     <style>
-        /* Pulse animation for highlighted markers */
-        @keyframes pulse {
-            0% { transform: scale(1); opacity: 1; }
-            50% { transform: scale(1.2); opacity: 0.8; }
-            100% { transform: scale(1); opacity: 1; }
-        }
-        .custom-marker {
+        /* Marker styles */
+        .foundry-marker {
             background: transparent;
             border: none;
+        }
+        
+        /* Pulse animation for markers */
+        @keyframes pulse {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.15); opacity: 0.85; }
+            100% { transform: scale(1); opacity: 1; }
         }
     </style>
 </body>

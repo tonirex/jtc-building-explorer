@@ -107,7 +107,12 @@ web: gunicorn app:app
 ## Data Sources
 
 - **JTC Buildings**: [Data.gov.sg - JTC Building GeoJSON](https://data.gov.sg/datasets/d_db12567505086c5319ba8b95ff195ba2/view)
+- **SLA Survey Districts**: Local GeoJSON file (`SLALandSurveyDistrict.geojson`)
 - **Basemap**: OneMap Grey Tiles
+
+## Architecture
+
+For detailed documentation on map layers, data flow, Leaflet.js interactions, and the rendering pipeline, see [architecture.md](architecture.md).
 
 ## License
 
