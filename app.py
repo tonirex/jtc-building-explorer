@@ -57,7 +57,7 @@ def send_message_to_agent(session_id: str, user_message: str) -> str:
     response = openai_client.responses.create(
         input=history,
         extra_body={
-            "agent": {
+            "agent_reference": {
                 "name": FOUNDRY_AGENT_NAME,
                 "version": FOUNDRY_AGENT_VERSION,
                 "type": "agent_reference"
@@ -65,7 +65,23 @@ def send_message_to_agent(session_id: str, user_message: str) -> str:
         },
     )
     
+    # output_text can be None if the agent only performed tool calls
     response_text = response.output_text
+    
+    # If no text output, check the raw output items for any content
+    if not response_text:
+        for item in response.output:
+            if hasattr(item, 'content'):
+                for block in item.content:
+                    if hasattr(block, 'text') and block.text:
+                        response_text = block.text
+                        break
+            if response_text:
+                break
+    
+    if not response_text:
+        response_text = "The agent processed your request but did not return a text response. Please try rephrasing your question."
+        print(f"[WARN] No text in response. Output items: {response.output}")
     
     # Add assistant response to history for multi-turn context
     history.append({"role": "assistant", "content": response_text})
