@@ -21,9 +21,10 @@ app.secret_key = os.getenv("FLASK_SECRET_KEY", os.urandom(24))
 # ---- Foundry Agent Configuration ----
 FOUNDRY_ENDPOINT = os.getenv("FOUNDRY_AGENT_ENDPOINT")
 FOUNDRY_AGENT_NAME = os.getenv("FOUNDRY_AGENT_NAME", "lot-query-agent")
+FOUNDRY_AGENT_VERSION = os.getenv("FOUNDRY_AGENT_VERSION", "6")
 
 # Initialize Foundry Agent client
-agents_client = None
+openai_client = None
 if FOUNDRY_ENDPOINT:
     try:
         credential = DefaultAzureCredential()
@@ -31,57 +32,45 @@ if FOUNDRY_ENDPOINT:
             endpoint=FOUNDRY_ENDPOINT,
             credential=credential
         )
-        agents_client = project_client.agents
+        openai_client = project_client.get_openai_client()
         print(f"[OK] Foundry Agent: {FOUNDRY_ENDPOINT}")
-        print(f"[OK] Agent Name: {FOUNDRY_AGENT_NAME}")
+        print(f"[OK] Agent Name: {FOUNDRY_AGENT_NAME} v{FOUNDRY_AGENT_VERSION}")
     except Exception as e:
         print(f"[ERROR] Failed to initialize Foundry client: {e}")
 
-# Thread management for multi-turn conversations
-conversation_threads = {}
+# Conversation history for multi-turn conversations (session_id -> list of messages)
+conversation_histories = {}
 
 
-def get_or_create_thread(session_id: str) -> str:
-    """Get existing thread or create new one for session."""
-    if session_id not in conversation_threads:
-        thread = agents_client.threads.create()
-        conversation_threads[session_id] = thread.id
-        print(f"[THREAD] Created new thread {thread.id} for session {session_id}")
-    return conversation_threads[session_id]
-
-
-def send_message_to_agent(thread_id: str, user_message: str) -> str:
+def send_message_to_agent(session_id: str, user_message: str) -> str:
     """Send message to Foundry Agent and get response."""
-    # Add user message to thread
-    agents_client.messages.create(
-        thread_id=thread_id,
-        role="user",
-        content=user_message
+    # Get or initialize conversation history
+    if session_id not in conversation_histories:
+        conversation_histories[session_id] = []
+    
+    history = conversation_histories[session_id]
+    
+    # Add user message to history
+    history.append({"role": "user", "content": user_message})
+    
+    # Call the agent via OpenAI Responses API
+    response = openai_client.responses.create(
+        input=history,
+        extra_body={
+            "agent": {
+                "name": FOUNDRY_AGENT_NAME,
+                "version": FOUNDRY_AGENT_VERSION,
+                "type": "agent_reference"
+            }
+        },
     )
     
-    # Get the agent
-    agent = agents_client.get_agent(FOUNDRY_AGENT_NAME)
+    response_text = response.output_text
     
-    # Create a run and wait for completion
-    run = agents_client.runs.create_and_wait(
-        thread_id=thread_id,
-        agent_id=agent.id
-    )
+    # Add assistant response to history for multi-turn context
+    history.append({"role": "assistant", "content": response_text})
     
-    # Check run status
-    if run.status == "failed":
-        error_msg = run.last_error.message if run.last_error else "Unknown error"
-        raise Exception(f"Agent run failed: {error_msg}")
-    
-    # Get the latest assistant message
-    messages = agents_client.messages.list(thread_id=thread_id)
-    for msg in messages:
-        if msg.role == "assistant":
-            for content in msg.content:
-                if content.type == "text":
-                    return content.text.value
-    
-    return "No response from agent."
+    return response_text
 
 
 def parse_foundry_response(response_text: str) -> dict:
@@ -361,7 +350,7 @@ def sla_district_lookup():
 @app.route('/api/foundry-chat', methods=['POST'])
 def foundry_chat():
     """Chat endpoint using Foundry Agent."""
-    if not agents_client:
+    if not openai_client:
         return jsonify({"error": "Foundry Agent not configured. Check FOUNDRY_AGENT_ENDPOINT."}), 503
     
     data = request.get_json()
@@ -377,10 +366,8 @@ def foundry_chat():
     session_id = session['session_id']
     
     try:
-        thread_id = get_or_create_thread(session_id)
-        response_text = send_message_to_agent(thread_id, message)
+        response_text = send_message_to_agent(session_id, message)
         result = parse_foundry_response(response_text)
-        result['thread_id'] = thread_id
         return jsonify(result)
     except Exception as e:
         print(f"[ERROR] Foundry chat error: {e}")
@@ -389,13 +376,12 @@ def foundry_chat():
 
 @app.route('/api/foundry-chat/reset', methods=['POST'])
 def reset_foundry_chat():
-    """Reset conversation by clearing the thread."""
+    """Reset conversation by clearing the history."""
     if 'session_id' in session:
         session_id = session['session_id']
-        if session_id in conversation_threads:
-            old_thread = conversation_threads[session_id]
-            del conversation_threads[session_id]
-            print(f"[THREAD] Deleted thread {old_thread} for session {session_id}")
+        if session_id in conversation_histories:
+            del conversation_histories[session_id]
+            print(f"[RESET] Cleared history for session {session_id}")
     
     return jsonify({"status": "reset", "message": "Conversation has been reset."})
 

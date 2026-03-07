@@ -24,12 +24,11 @@ sequenceDiagram
 
     User->>Browser: Types query in chat
     Browser->>Flask: POST /api/foundry-chat {message}
-    Flask->>Flask: Get or create thread (session-based)
-    Flask->>Foundry: Add message to thread
-    Flask->>Foundry: Create run (agent: lot-query-agent)
+    Flask->>Flask: Build conversation history (session-based)
+    Flask->>Foundry: responses.create(input=history, agent_reference)
     Foundry->>SLA: Invokes tools (search, lot info, routes, etc.)
     SLA-->>Foundry: Tool results
-    Foundry-->>Flask: Assistant response text
+    Foundry-->>Flask: response.output_text
     Flask->>Flask: parse_foundry_response() — extract coordinates/JSON
     Flask-->>Browser: {response, action: {markers, routes, polygons}}
     Browser->>Browser: handleFoundryResult() — render on map
@@ -48,7 +47,7 @@ graph TB
 
     subgraph Backend
         App[Flask app.py]
-        ThreadMgr[Thread Manager]
+        History[Conversation History]
         Parser[Response Parser]
         SLADistricts[SLA Districts GeoJSON]
     end
@@ -70,8 +69,8 @@ graph TB
     end
 
     Chat -->|POST /api/foundry-chat| App
-    App --> ThreadMgr
-    ThreadMgr -->|create thread, add message| Foundry
+    App --> History
+    History -->|responses.create with agent_reference| Foundry
     Foundry --> Agent
     Agent --> Search & Theme & Route & Lot & MRT & Bus & Ownership
     App --> Parser
@@ -96,21 +95,21 @@ flowchart LR
     D --> G[AIProjectClient]
     E --> G
     F --> G
-    G --> H[project_client.agents]
+    G --> H[project_client.get_openai_client]
     H --> I[Ready to chat]
 ```
 
-### Thread Lifecycle
+### Conversation Lifecycle
 
 ```mermaid
 stateDiagram-v2
-    [*] --> NoThread: User opens app
-    NoThread --> ThreadCreated: First message sent
-    ThreadCreated --> MessageAdded: User sends message
-    MessageAdded --> RunCreated: Agent processes
-    RunCreated --> ResponseReturned: Agent completes
-    ResponseReturned --> MessageAdded: Follow-up question
-    ResponseReturned --> [*]: User resets conversation
+    [*] --> NoHistory: User opens app
+    NoHistory --> HistoryCreated: First message sent
+    HistoryCreated --> MessageAdded: User sends message
+    MessageAdded --> AgentCalled: responses.create(history)
+    AgentCalled --> ResponseStored: output_text appended to history
+    ResponseStored --> MessageAdded: Follow-up question
+    ResponseStored --> [*]: User resets conversation
 ```
 
 ## Tech Stack
@@ -178,6 +177,7 @@ Edit `.env`:
 ```env
 FOUNDRY_AGENT_ENDPOINT=https://your-resource.services.ai.azure.com/api/projects/your-project
 FOUNDRY_AGENT_NAME=lot-query-agent
+FOUNDRY_AGENT_VERSION=6
 FLASK_SECRET_KEY=your-random-secret-key-here
 ```
 
@@ -253,6 +253,7 @@ Open http://127.0.0.1:5000 in your browser.
 3. Set environment variables in App Service Configuration:
    - `FOUNDRY_AGENT_ENDPOINT`
    - `FOUNDRY_AGENT_NAME`
+   - `FOUNDRY_AGENT_VERSION`
    - `FLASK_SECRET_KEY`
 4. Ensure `Procfile` is present for gunicorn
 5. Push to GitHub and configure deployment
